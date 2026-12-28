@@ -8,3 +8,5 @@ The page stays available through the end of January 4, 2027 (US Central). After 
 npm install
 npm start
 ```
+
+The local server is `serve.js`. The published page uses `api/page.js` so the expiration check does not depend on reading other files at startup.
