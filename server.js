@@ -24,31 +24,34 @@ const ASSET_B64 = {
 
 const { Readable } = require("stream");
 
-const SHARE_ORIGIN = "https://netorgft4628695-my.sharepoint.com";
 const CACHE_MS = 10 * 60 * 1000;
 const CHUNK = 2097152;
 const VARIANTS = {
   "4k": {
-    shareUrl: "https://netorgft4628695-my.sharepoint.com/:v:/g/personal/pat_absolute_promo/IQD-7N82HuZTQqvyDfdEHt1VAeut4qvYvZJF3B4qJgqgu0A?download=1",
+    env: "SHARE_URL_4K",
     filename: "Ayanna_Smith_Bigger_Than_Basketball_4K_3840x2160.mp4"
   },
   "2k": {
-    shareUrl: "https://netorgft4628695-my.sharepoint.com/:v:/g/personal/pat_absolute_promo/IQA-ngnLC7mvT4pJQYzKY4TAATgjVYCYG8r38ASjM7svrLI?download=1",
+    env: "SHARE_URL_2K",
     filename: "Ayanna_Smith_Bigger_Than_Basketball_2K_2560x1440.mp4"
   },
   "1080p": {
-    shareUrl: "https://netorgft4628695-my.sharepoint.com/:v:/g/personal/pat_absolute_promo/IQDBFp8CjKeyT5NfoO3eELTmAQk2jBh9aC6KUntbOA3K3_8?download=1",
+    env: "SHARE_URL_1080P",
     filename: "Ayanna_Smith_Bigger_Than_Basketball_1080p.mp4"
   },
   "720p": {
-    shareUrl: "https://netorgft4628695-my.sharepoint.com/:v:/g/personal/pat_absolute_promo/IQA5vJW47rOmRp2D0zNp0CmLAWLsu9IuRf7cm-YCAzwMQiU?download=1",
+    env: "SHARE_URL_720P",
     filename: "Ayanna_Smith_Bigger_Than_Basketball_720p.mp4"
   },
   "pdf": {
-    shareUrl: "https://netorgft4628695-my.sharepoint.com/:b:/g/personal/pat_absolute_promo/IQBQ8GxSvYNjS7vyIAcIsBtmAUNeQiET05XOrhTz8JrDjSQ?download=1",
     filename: "Ayanna_Smith_Bigger_Than_Basketball_Project_Profile.pdf"
   }
 };
+
+function shareUrl(key) {
+  const name = VARIANTS[key] && VARIANTS[key].env;
+  return name ? String(process.env[name] || "") : "";
+}
 const sessionCache = new Map();
 
 function isExpired(now) {
@@ -74,11 +77,12 @@ function fedAuthFrom(headers) {
 async function resolveSharePoint(shareUrl, cacheKey) {
   const cached = sessionCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return cached;
+  if (!shareUrl) throw new Error("Share link is not configured");
   const res = await fetch(shareUrl, { redirect: "manual" });
   const location = res.headers.get("location");
   if (!location) throw new Error("Share link did not redirect");
   const entry = {
-    resolvedUrl: new URL(location, SHARE_ORIGIN).href,
+    resolvedUrl: new URL(location, shareUrl).href,
     cookie: fedAuthFrom(res.headers),
     fetchedAt: Date.now(),
     size: cached && cached.size ? cached.size : 0
@@ -196,7 +200,7 @@ async function handleStreamHead(req, res) {
   }
   try {
     const key = streamKey(req);
-    const size = await fileSize(key, VARIANTS[key].shareUrl);
+    const size = await fileSize(key, shareUrl(key));
     res.status(200);
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("Accept-Ranges", "bytes");
@@ -221,11 +225,11 @@ async function handleStream(req, res) {
   }
   try {
     const key = streamKey(req);
-    const shareUrl = VARIANTS[key].shareUrl;
-    const size = await fileSize(key, shareUrl);
+    const sourceUrl = shareUrl(key);
+    const size = await fileSize(key, sourceUrl);
     const windowRange = streamWindow(req.headers.range, size);
     const rangeHeader = "bytes=" + windowRange.start + "-" + windowRange.end;
-    const result = await fetchUpstream(key, shareUrl, { Range: rangeHeader });
+    const result = await fetchUpstream(key, sourceUrl, { Range: rangeHeader });
     if (!result.upstream.ok && result.upstream.status !== 206) {
       res.status(502).type("text").send("Video unavailable");
       return;
@@ -264,7 +268,7 @@ async function handleDownloadHead(req, res) {
     return;
   }
   try {
-    const size = await fileSize(key, VARIANTS[key].shareUrl);
+    const size = await fileSize(key, shareUrl(key));
     res.status(200);
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("Content-Disposition", 'attachment; filename="' + VARIANTS[key].filename + '"');
@@ -297,12 +301,12 @@ async function handleDownload(req, res) {
     return;
   }
   try {
-    const shareUrl = VARIANTS[key].shareUrl;
-    const size = await fileSize(key, shareUrl);
+    const sourceUrl = shareUrl(key);
+    const size = await fileSize(key, sourceUrl);
     const windowRange = downloadWindow(req.headers.range, size);
     const headers = {};
     if (windowRange) headers.Range = "bytes=" + windowRange.start + "-" + windowRange.end;
-    const result = await fetchUpstream(key, shareUrl, headers);
+    const result = await fetchUpstream(key, sourceUrl, headers);
     if (!result.upstream.ok && result.upstream.status !== 206) {
       res.status(502).type("text").send("Download unavailable");
       return;
