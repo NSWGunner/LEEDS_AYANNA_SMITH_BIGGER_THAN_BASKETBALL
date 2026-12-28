@@ -1,0 +1,11 @@
+{
+  "name": "bigger-than-basketball",
+  "private": true,
+  "description": "Private delivery page for Ayanna Smith, Bigger Than Basketball.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
